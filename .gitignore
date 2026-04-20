@@ -1,0 +1,24 @@
+# Dataset (CC BY-NC 4.0 — not for redistribution, 594 MB)
+dataset/
+
+# Trained model binaries (regenerate with main.py)
+code/final_analysis_results/*.joblib
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Claude Code local settings
+.claude/
