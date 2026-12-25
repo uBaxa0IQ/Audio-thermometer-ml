@@ -1,5 +1,4 @@
 import os
-import glob
 
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -12,7 +11,7 @@ from sklearn.metrics import mean_absolute_error
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
-from config import FEATURE_NAMES, DATA_PATH, RANDOM_STATE, N_JOBS
+from config import FEATURE_NAMES, RANDOM_STATE, N_JOBS
 
 
 def _min_max_normalize(X: np.ndarray) -> np.ndarray:
@@ -116,7 +115,7 @@ def plot_correlation_matrix(final_model, X_train_final: np.ndarray, output_dir: 
 
 def plot_learning_curves(
     final_model, X_train_final: np.ndarray, y_train_final: np.ndarray,
-    output_dir: str, best_noise_config=None, final_augmentation_strategy=None,
+    output_dir: str, all_files: list, best_noise_config=None, final_augmentation_strategy=None,
 ) -> None:
     from data_processing import process_files
 
@@ -133,7 +132,6 @@ def plot_learning_curves(
         "n_jobs": N_JOBS,
     }
 
-    all_files = [f for f in glob.glob(DATA_PATH) if f.lower().endswith(".wav")]
     if not all_files:
         print("No wav files found for learning curves.")
         return
@@ -141,7 +139,7 @@ def plot_learning_curves(
     train_scores, test_scores, train_sizes = [], [], []
     for train_ratio in np.linspace(0.1, 0.9, 8):
         train_files, test_files = train_test_split(
-            all_files, train_size=train_ratio, test_size=1.0 - train_ratio, random_state=RANDOM_STATE
+            all_files, train_size=train_ratio, random_state=RANDOM_STATE
         )
         X_tr, y_tr, _, _ = process_files(train_files, noise_config=best_noise_config,
                                           augmentation_strategy=final_augmentation_strategy, is_train=True)

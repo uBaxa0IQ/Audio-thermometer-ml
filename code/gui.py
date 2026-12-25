@@ -3,7 +3,8 @@ import tempfile
 import threading
 import time
 
-import joblib
+import matplotlib
+matplotlib.use('Agg')
 import librosa
 import librosa.display
 import matplotlib.pyplot as plt
@@ -12,16 +13,14 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import ttkbootstrap as ttk
 from PIL import Image, ImageTk
-import noisereduce as nr
-from scipy.ndimage import gaussian_filter1d, median_filter
-
-from config import OUTPUT_DIR, N_MFCC, FEATURE_NAMES
-from data_processing import process_files
+from config import SAMPLE_RATE, FEATURE_NAMES
+from inference import load_run, predict_file
 
 
 class TemperaturePredictionGUI:
     def __init__(self, root: ttk.Window) -> None:
         self.root = root
+        self.config = load_run()
         self.root.title("Temperature Prediction from Audio")
         self.root.geometry("1200x1000")
         self.style = ttk.Style(theme="litera")
@@ -60,16 +59,16 @@ class TemperaturePredictionGUI:
         self.file_frame = ttk.LabelFrame(self.left_panel, text="Audio File", padding=15, bootstyle="default")
         self.file_frame.grid(row=1, column=0, sticky="ew", pady=10)
 
-        ttk.Button(self.file_frame, text="Select .wav File", command=self.select_file, bootstyle="primary"
-                   ).grid(row=0, column=0, padx=10, pady=10, sticky="w")
+        self.select_button = ttk.Button(self.file_frame, text="Select .wav File", command=self.select_file, bootstyle="primary")
+        self.select_button.grid(row=0, column=0, padx=10, pady=10, sticky="w")
 
-        ttk.Label(self.file_frame, text="Sampling Rate (Hz):", font=("Helvetica", 10)
+        ttk.Label(self.file_frame, text="Model", font=("Helvetica", 10)
                   ).grid(row=1, column=0, padx=10, pady=5, sticky="w")
-        self.sr_var = tk.StringVar(value="44100")
-        ttk.Combobox(
-            self.file_frame, textvariable=self.sr_var,
-            values=["22050", "44100", "48000"], width=10, state="readonly"
-        ).grid(row=1, column=0, padx=(150, 10), pady=5, sticky="w")
+        self.model_var = tk.StringVar(value=self.config["selected"])
+        self.model_box = ttk.Combobox(self.file_frame, textvariable=self.model_var,
+                                      values=list(self.config["models"]), width=17, state="readonly")
+        self.model_box.grid(row=1, column=0, padx=(90, 10), pady=5, sticky="w")
+        self.model_box.bind("<<ComboboxSelected>>", lambda _: self._reset_result())
 
         self.file_label = ttk.Label(self.file_frame, text="No file selected",
                                     wraplength=350, font=("Helvetica", 10), bootstyle="secondary")
@@ -112,32 +111,19 @@ class TemperaturePredictionGUI:
 
         self.original_spectrogram_label = ttk.Label(self.visualizations_frame, text="Original Spectrogram", anchor="center", font=("Helvetica", 10, "italic"))
         self.original_spectrogram_label.grid(row=0, column=0, pady=10)
-        self.processed_spectrogram_label = ttk.Label(self.visualizations_frame, text="Noise-Reduced Spectrogram", anchor="center", font=("Helvetica", 10, "italic"))
+        self.processed_spectrogram_label = ttk.Label(self.visualizations_frame, text="Model Input Spectrogram", anchor="center", font=("Helvetica", 10, "italic"))
         self.processed_spectrogram_label.grid(row=1, column=0, pady=10)
         self.original_waveform_label = ttk.Label(self.visualizations_frame, text="Original Waveform", anchor="center", font=("Helvetica", 10, "italic"))
         self.original_waveform_label.grid(row=2, column=0, pady=10)
-        self.processed_waveform_label = ttk.Label(self.visualizations_frame, text="Noise-Reduced Waveform", anchor="center", font=("Helvetica", 10, "italic"))
+        self.processed_waveform_label = ttk.Label(self.visualizations_frame, text="Model Input Waveform", anchor="center", font=("Helvetica", 10, "italic"))
         self.processed_waveform_label.grid(row=3, column=0, pady=10)
         self.feature_importance_label = ttk.Label(self.visualizations_frame, text="Feature Importance", anchor="center", font=("Helvetica", 10, "italic"))
         self.feature_importance_label.grid(row=4, column=0, pady=10)
 
         self.selected_file: str | None = None
         self._image_refs: list = []
-        self._temp_dir = tempfile.mkdtemp()
-
-        model_path = os.path.join(OUTPUT_DIR, "final_temperature_model.joblib")
-        try:
-            self.model = joblib.load(model_path)
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to load model: {e}")
-            self.root.quit()
-
-        noise_config_path = os.path.join(OUTPUT_DIR, "best_noise_config.joblib")
-        try:
-            self.noise_config = joblib.load(noise_config_path)
-        except Exception as e:
-            messagebox.showwarning("Warning", f"Could not load noise config: {e}\nProceeding without noise reduction.")
-            self.noise_config = None
+        self._temp = tempfile.TemporaryDirectory()
+        self._temp_dir = self._temp.name
 
     def _temp_path(self, name: str) -> str:
         return os.path.join(self._temp_dir, name)
@@ -148,18 +134,18 @@ class TemperaturePredictionGUI:
             self.selected_file = file_path
             self.file_label.config(text=f"Selected: {os.path.basename(file_path)}")
             self.predict_button.config(state=tk.NORMAL)
-            self.progress["value"] = 0
-            self.progress_label.config(text="Ready")
-            self.log_text.delete(1.0, tk.END)
-            for lbl in (self.original_spectrogram_label, self.processed_spectrogram_label,
-                        self.original_waveform_label, self.processed_waveform_label,
-                        self.feature_importance_label):
-                lbl.config(image="", text=lbl.cget("text"))
-            self.result_label.config(text="")
-            self._image_refs.clear()
-        else:
-            self.file_label.config(text="No file selected")
-            self.predict_button.config(state=tk.DISABLED)
+            self._reset_result()
+
+    def _reset_result(self):
+        self.progress["value"] = 0
+        self.progress_label.config(text="Ready")
+        self.log_text.delete(1.0, tk.END)
+        for lbl in (self.original_spectrogram_label, self.processed_spectrogram_label,
+                    self.original_waveform_label, self.processed_waveform_label,
+                    self.feature_importance_label):
+            lbl.config(image="", text=lbl.cget("text"))
+        self.result_label.config(text="")
+        self._image_refs.clear()
 
     def _create_spectrogram(self, y: np.ndarray, sr: int, filename: str, title: str) -> str:
         path = self._temp_path(filename)
@@ -187,12 +173,14 @@ class TemperaturePredictionGUI:
     def _create_feature_importance(self, importances: np.ndarray, filename: str) -> str:
         path = self._temp_path(filename)
         n = min(len(FEATURE_NAMES), 10)
-        indices = np.argsort(importances)[::-1]
+        indices = np.argsort(np.abs(importances))[-n:]
+        values = importances[indices]
         plt.figure(figsize=(8, 5))
-        plt.barh(range(n), importances[indices][:n][::-1], align="center", color="#3498db")
-        plt.yticks(range(n), np.array(FEATURE_NAMES)[indices][:n][::-1], fontsize=10)
-        plt.title("Feature Importance", fontsize=14)
-        plt.xlabel("Importance", fontsize=12)
+        plt.barh(range(n), values, color=np.where(values >= 0, "#b94c23", "#206099"))
+        plt.axvline(0, color="black", linewidth=0.8)
+        plt.yticks(range(n), np.array(FEATURE_NAMES)[indices], fontsize=10)
+        plt.title("Top SHAP contributions for this recording", fontsize=14)
+        plt.xlabel("Change from the model baseline (°C)", fontsize=12)
         plt.tight_layout()
         plt.savefig(path, dpi=150)
         plt.close()
@@ -203,22 +191,6 @@ class TemperaturePredictionGUI:
         photo = ImageTk.PhotoImage(img)
         self._image_refs.append(photo)
         return photo
-
-    def _apply_noise_reduction(self, y: np.ndarray, sr: int) -> np.ndarray:
-        if self.noise_config is None:
-            return y
-        method = self.noise_config.get("method")
-        try:
-            if method == "noisereduce":
-                params = {k: v for k, v in self.noise_config.items() if k != "method"}
-                return nr.reduce_noise(y=y, sr=sr, **params)
-            if method == "gaussian":
-                return gaussian_filter1d(y, sigma=self.noise_config.get("sigma", 2))
-            if method == "median":
-                return median_filter(y, size=self.noise_config.get("size", 3))
-        except Exception as e:
-            print(f"Noise reduction error: {e}. Using original audio.")
-        return y
 
     def _log(self, text: str) -> None:
         self.root.after(0, lambda: (self.log_text.insert(tk.END, text + "\n"), self.log_text.see(tk.END)))
@@ -232,69 +204,52 @@ class TemperaturePredictionGUI:
             messagebox.showwarning("Warning", "Please select a .wav file first.")
             return
         self.predict_button.config(state=tk.DISABLED)
-        self.log_text.delete(1.0, tk.END)
-        threading.Thread(target=self._predict_temperature, daemon=True).start()
+        self._reset_result()
+        self.model_box.config(state=tk.DISABLED)
+        self.select_button.config(state=tk.DISABLED)
+        threading.Thread(target=self._predict_temperature,
+                         args=(self.selected_file, self.model_var.get()), daemon=True).start()
 
-    def _predict_temperature(self) -> None:
+    def _ready(self):
+        self.model_box.config(state="readonly")
+        self.select_button.config(state=tk.NORMAL)
+        self.predict_button.config(state=tk.NORMAL)
+
+    def _predict_temperature(self, path, name) -> None:
         try:
             t0 = time.time()
-            self._set_progress(0, "Loading file...")
-            self._log("Loading audio file...")
-
-            sr = int(self.sr_var.get())
-            y, sr = librosa.load(self.selected_file, sr=sr)
-            y_processed = self._apply_noise_reduction(y, sr)
+            sr = SAMPLE_RATE
+            self._set_progress(5, "Predicting and calculating SHAP...")
+            mode = self.config["models"][name]["params"]["mode"]
+            self._log(f"{name} | {mode} | {sr} Hz")
+            temperature, base, contributions, y, y_processed = predict_file(path, name, self.config)
+            self._log(f"SHAP baseline {base:.2f} °C, sum of contributions {contributions.sum():+.2f} °C")
 
             self._set_progress(20, "Creating visualizations...")
             self._log(f"Generating spectrograms at {sr} Hz...")
 
             for path, lbl, size in [
                 (self._create_spectrogram(y, sr, "orig_spec.png", "Original Spectrogram"), self.original_spectrogram_label, (400, 250)),
-                (self._create_spectrogram(y_processed, sr, "proc_spec.png", "Noise-Reduced Spectrogram"), self.processed_spectrogram_label, (400, 250)),
+                (self._create_spectrogram(y_processed, sr, "proc_spec.png", "Model Input Spectrogram"), self.processed_spectrogram_label, (400, 250)),
                 (self._create_waveform(y, sr, "orig_wave.png", "Original Waveform"), self.original_waveform_label, (400, 250)),
-                (self._create_waveform(y_processed, sr, "proc_wave.png", "Noise-Reduced Waveform"), self.processed_waveform_label, (400, 250)),
+                (self._create_waveform(y_processed, sr, "proc_wave.png", "Model Input Waveform"), self.processed_waveform_label, (400, 250)),
             ]:
                 photo = self._load_image(path, size)
                 self.root.after(0, lambda l=lbl, p=photo: l.config(image=p, text=""))
 
-            self._set_progress(33, "Processing audio...")
-            self._log("Extracting features...")
-
-            X, _, _, _ = process_files(
-                [self.selected_file], noise_config=self.noise_config,
-                augmentation_strategy=None, is_train=False, extract_temperature=False,
-            )
-            if X.shape[0] == 0:
-                self.root.after(0, lambda: messagebox.showerror("Error", "Failed to process audio file."))
-                self._set_progress(0, "Ready")
-                self.root.after(0, lambda: self.predict_button.config(state=tk.NORMAL))
-                return
-
-            self._log(f"Audio processing: {time.time() - t0:.2f}s")
-
-            t1 = time.time()
-            self._set_progress(66, "Predicting temperature...")
-            self._log("Running model prediction...")
-
-            temperature = self.model.predict(X)[0]
-
-            self._set_progress(80, "Analyzing feature importance...")
-            rf = self.model.named_steps["rf"]
-            importance_path = self._create_feature_importance(rf.feature_importances_, "feat_imp.png")
-            feat_photo = self._load_image(importance_path, (600, 350))
+            self._set_progress(80, "Plotting SHAP values...")
+            importance_path = self._create_feature_importance(contributions, "feat_imp.png")
+            feat_photo = self._load_image(importance_path, (560, 350))
             self.root.after(0, lambda p=feat_photo: self.feature_importance_label.config(image=p, text=""))
 
-            self._log(f"Prediction: {time.time() - t1:.2f}s | Total: {time.time() - t0:.2f}s")
+            self._log(f"Total: {time.time() - t0:.2f}s")
             self._set_progress(100, "Completed!")
-            self._log("Done.")
-            self.root.after(0, lambda: self.result_label.config(text=f"Predicted Temperature: {temperature:.2f} °C"))
-            self.root.after(0, lambda: self.predict_button.config(state=tk.NORMAL))
-
+            self.root.after(0, lambda: self.result_label.config(text=f"{name}: {temperature:.2f} °C"))
         except Exception as e:
-            self.root.after(0, lambda: messagebox.showerror("Error", f"Prediction failed: {e}"))
+            self.root.after(0, lambda msg=str(e): messagebox.showerror("Error", msg))
             self._set_progress(0, "Ready")
-            self.root.after(0, lambda: self.result_label.config(text=""))
-            self.root.after(0, lambda: self.predict_button.config(state=tk.NORMAL))
+        finally:
+            self.root.after(0, self._ready)
 
     def run(self) -> None:
         self.root.mainloop()
@@ -302,4 +257,8 @@ class TemperaturePredictionGUI:
 
 if __name__ == "__main__":
     root = ttk.Window()
-    TemperaturePredictionGUI(root).run()
+    try:
+        TemperaturePredictionGUI(root).run()
+    except (OSError, ValueError) as error:
+        messagebox.showerror("Cannot load comparison", f"{error}\nRun python code/main.py first.")
+        root.destroy()

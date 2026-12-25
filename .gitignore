@@ -1,8 +1,12 @@
 # Dataset (CC BY-NC 4.0 — not for redistribution, 594 MB)
 dataset/
 
-# Trained model binaries (regenerate with main.py)
+# Generated experiments and historical model binaries
 code/final_analysis_results/*.joblib
+code/comparison_results/
+code/coursework_results/
+catboost_info/
+.pytest_cache/
 
 # Python cache
 __pycache__/

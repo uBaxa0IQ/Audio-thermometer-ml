@@ -3,7 +3,7 @@ import os
 import numpy as np
 import pandas as pd
 import joblib
-from sklearn.model_selection import GridSearchCV
+from sklearn.model_selection import GridSearchCV, KFold
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from sklearn.pipeline import Pipeline
@@ -70,9 +70,20 @@ def get_param_grid(model_name: str) -> list | dict:
     }
 
 
-def run_grid_search(pipeline: Pipeline, X_train: np.ndarray, y_train: np.ndarray, param_grid) -> GridSearchCV | None:
+def recording_folds(audio_rows):
+    """Split originals first. Include transformations only on the fitting side."""
+    groups = np.array([a["file_name"] for a in audio_rows])
+    originals = np.array(["augmentation" not in a for a in audio_rows])
+    names = np.unique(groups[originals])
+    folds = KFold(CV_FOLDS, shuffle=True, random_state=RANDOM_STATE)
+    return [(np.flatnonzero(np.isin(groups, names[fit])),
+             np.flatnonzero(originals & np.isin(groups, names[valid])))
+            for fit, valid in folds.split(names)]
+
+
+def run_grid_search(pipeline: Pipeline, X_train: np.ndarray, y_train: np.ndarray, param_grid, cv) -> GridSearchCV | None:
     grid_search = GridSearchCV(
-        pipeline, param_grid, cv=CV_FOLDS,
+        pipeline, param_grid, cv=cv,
         scoring="neg_mean_absolute_error", n_jobs=N_JOBS,
         return_train_score=True, error_score="raise",
     )
@@ -137,6 +148,7 @@ def calculate_metrics(best_model: Pipeline, X_test: np.ndarray, y_test: np.ndarr
 def train_and_evaluate(
     X_train: np.ndarray, y_train: np.ndarray,
     X_test: np.ndarray, y_test: np.ndarray,
+    *, audio_rows: list,
     model_name: str = "Model",
     output_dir: str = OUTPUT_DIR,
 ) -> tuple:
@@ -151,7 +163,7 @@ def train_and_evaluate(
     pipeline = create_pipeline()
     param_grid = get_param_grid(model_name)
 
-    grid_search = run_grid_search(pipeline, X_train, y_train, param_grid)
+    grid_search = run_grid_search(pipeline, X_train, y_train, param_grid, recording_folds(audio_rows))
     if grid_search is None:
         return None, None, {"MSE": np.inf, "MAE": np.inf, "R²": -np.inf}, None, None
 

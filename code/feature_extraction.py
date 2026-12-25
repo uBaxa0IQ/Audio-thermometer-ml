@@ -4,7 +4,7 @@ import librosa
 from config import N_MFCC
 
 
-def extract_features(y: np.ndarray, sr: int, n_mfcc: int = N_MFCC) -> np.ndarray:
+def extract_features(y: np.ndarray, sr: int, n_mfcc: int = N_MFCC, *, strict=False) -> np.ndarray:
     try:
         mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=n_mfcc)
         mfcc_mean = np.mean(mfcc, axis=1)
@@ -26,10 +26,14 @@ def extract_features(y: np.ndarray, sr: int, n_mfcc: int = N_MFCC) -> np.ndarray
         ])
 
         if not np.all(np.isfinite(features)):
+            if strict:
+                raise ValueError("Non-finite features")
             features = np.nan_to_num(features, nan=0.0, posinf=0.0, neginf=0.0)
 
         expected = n_mfcc * 3 + 4 + len(spectral_contrast) + 2
         if len(features) != expected:
+            if strict:
+                raise ValueError("Unexpected feature count")
             if len(features) < expected:
                 features = np.pad(features, (0, expected - len(features)))
             else:
@@ -38,5 +42,7 @@ def extract_features(y: np.ndarray, sr: int, n_mfcc: int = N_MFCC) -> np.ndarray
         return features
 
     except Exception as e:
+        if strict:
+            raise
         print(f"Error during feature extraction: {e}. Returning zeros.")
         return np.zeros(n_mfcc * 3 + 4 + 7 + 2)

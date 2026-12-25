@@ -1,0 +1,110 @@
+{
+  "selected": "CatBoost",
+  "seed": 52,
+  "trials": 20,
+  "sample_rate": 22050,
+  "features": [
+    "mfcc_mean_1",
+    "mfcc_mean_2",
+    "mfcc_mean_3",
+    "mfcc_mean_4",
+    "mfcc_mean_5",
+    "mfcc_mean_6",
+    "mfcc_mean_7",
+    "mfcc_mean_8",
+    "mfcc_mean_9",
+    "mfcc_mean_10",
+    "mfcc_mean_11",
+    "mfcc_mean_12",
+    "mfcc_mean_13",
+    "mfcc_std_1",
+    "mfcc_std_2",
+    "mfcc_std_3",
+    "mfcc_std_4",
+    "mfcc_std_5",
+    "mfcc_std_6",
+    "mfcc_std_7",
+    "mfcc_std_8",
+    "mfcc_std_9",
+    "mfcc_std_10",
+    "mfcc_std_11",
+    "mfcc_std_12",
+    "mfcc_std_13",
+    "delta_mfcc_1",
+    "delta_mfcc_2",
+    "delta_mfcc_3",
+    "delta_mfcc_4",
+    "delta_mfcc_5",
+    "delta_mfcc_6",
+    "delta_mfcc_7",
+    "delta_mfcc_8",
+    "delta_mfcc_9",
+    "delta_mfcc_10",
+    "delta_mfcc_11",
+    "delta_mfcc_12",
+    "delta_mfcc_13",
+    "spectral_centroid",
+    "spectral_bandwidth",
+    "spectral_rolloff",
+    "spectral_flatness",
+    "spectral_contrast_1",
+    "spectral_contrast_2",
+    "spectral_contrast_3",
+    "spectral_contrast_4",
+    "spectral_contrast_5",
+    "spectral_contrast_6",
+    "spectral_contrast_7",
+    "zero_crossing_rate",
+    "rms"
+  ],
+  "models": {
+    "RandomForest": {
+      "params": {
+        "mode": "gaussian",
+        "shift": true,
+        "n_estimators": 200,
+        "max_depth": 10,
+        "min_samples_leaf": 3,
+        "max_features": 0.5780396314484003,
+        "bootstrap": false
+      },
+      "cv_mae": 10.464363272737682,
+      "best_trial": 19,
+      "fold_mae": [
+        11.597845558410578,
+        12.139518374223368,
+        8.12688636879357,
+        9.732042885183116,
+        10.725523177077767
+      ]
+    },
+    "CatBoost": {
+      "params": {
+        "mode": "raw",
+        "shift": true,
+        "depth": 3,
+        "learning_rate": 0.055164128865131515,
+        "l2_leaf_reg": 0.7063069150521166,
+        "random_strength": 0.02334104632217332,
+        "bagging_temperature": 1.9291898121693851,
+        "iterations": 584
+      },
+      "cv_mae": 9.623969060168779,
+      "best_trial": 16,
+      "fold_mae": [
+        9.959299499634394,
+        10.614312596355314,
+        8.33187558407013,
+        8.946423490862909,
+        10.267934129921152
+      ],
+      "fold_trees": [
+        596,
+        584,
+        306,
+        599,
+        399
+      ]
+    }
+  }
+}
